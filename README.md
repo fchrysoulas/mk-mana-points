@@ -2,7 +2,7 @@
 
 Mana points for Foundry VTT v14 and D&D 5e 2024, using the Mana tables from the fan-made *Warcraft Heroes Handbook v2.1*. Characters get blue Mana and Pact Mana bars below Hit Points on the default D&D5e and Tidy 5e character sheets.
 
-Requires **Foundry VTT 14.367 or later in v14**, **D&D5e 6.0.6**, and the system’s **Modern** rules setting. The module checks this system version before enabling its casting hooks.
+Requires **Foundry VTT 14.367 or later in v14**, **D&D5e 6.0.6 or later**, and the system’s **Modern** rules setting. Compatibility has been checked against **D&D5e 6.0.6 and 6.1.1**. The system version range has no upper limit, allowing newer releases to load.
 
 Install through **Add-on Modules → Install Module**, using this manifest URL.
 
@@ -38,6 +38,6 @@ Ordinary Mana refills on a completed Long Rest. The GM can refund recorded Mana 
 
 When upgrading from **Warcraft Mana** (`wow-mana`), disable the old module and enable **MK Mana Points**. Existing character flags and Pact chat cards are recognized automatically. Existing character ledgers continue in their original storage namespace. New characters use `mk-mana-points`. Characters still using earlier Mana prices switch to the handbook tables at their next completed Long Rest.
 
-Local checks cover casting, recovery, refunds, saved-data compatibility, and the blue-bar layouts. Live-world testing remains in progress. Temporary slot creation and conversions such as Sorcerer Font of Magic require their own Mana rules. Use native casting for those builds.
+Local checks use the official D&D5e 6.0.6 and 6.1.1 code for progression, casting dialogs, consumption, recovery, and refunds. The casting dialog retains an affordable Mana level when its native slot row is empty, with the preview and upcasting synchronized. Saved-data and blue-bar layout checks also passed. Live-world testing remains in progress. Temporary slot creation and conversions such as Sorcerer Font of Magic require their own Mana rules. Use native casting for those builds.
 
 This is an unofficial homebrew adaptation. The handbook supplies the Mana tables. The compatibility choices above extend those tables to 2024 class progression. [Warcraft Heroes Handbook Mana](https://www.gmbinder.com/share/-LFhhtssjN-teWCOregn#variant-rule-mana) · [D&D 2024 multiclass rules](https://www.dndbeyond.com/sources/dnd/br-2024/creating-a-character#Spellcasting)

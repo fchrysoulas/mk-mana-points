@@ -184,6 +184,7 @@ function manaDialog(BaseDialog) {
 
   class ManaCastingDialog extends BaseDialog {
     async _prepareScalingContext(context, options) {
+      const requestedSlot = this.config.spell?.slot;
       context = await super._prepareScalingContext(context, options);
       const picker = context.spellSlots;
       if (!picker) return context;
@@ -208,10 +209,18 @@ function manaDialog(BaseDialog) {
         option.disabled = !!manaError(state, level);
       }
 
-      const selection = picker.options.find(option => option.value === this.config.spell?.slot && !option.disabled)
+      const selection = picker.options.find(option => option.value === requestedSlot && !option.disabled)
         ?? picker.options.find(option => !option.disabled);
       picker.value = selection?.value ?? null;
       for (const option of picker.options) option.selected = option === selection;
+      this.config.spell = { ...this.config.spell, slot: picker.value };
+      this.config.scaling = selection
+        ? Math.max(0, this.actor.system.spells[selection.value].level - this.item.system.level) : 0;
+      if (selection && this.item.scalingIncrease !== this.config.scaling) {
+        // Refresh the native preview after choosing a Mana-funded casting level.
+        const refreshed = await super._prepareContext(options);
+        context.activity = refreshed.activity;
+      }
       const balance = manaBalance(state);
       context.notes = [{
         type: selection ? "info" : "warn",
@@ -410,7 +419,7 @@ Hooks.once("ready", () => {
     if (game.user.isGM) warn("Disable Warcraft Mana (wow-mana), then reload to use MK Mana Points.");
     return;
   }
-  if (game.system.id !== "dnd5e" || game.system.version !== "6.0.6") return;
+  if (game.system.id !== "dnd5e" || foundry.utils.isNewerVersion("6.0.6", game.system.version)) return;
   if (game.settings.get("dnd5e", "rulesVersion") !== "modern") {
     if (game.user.isGM) warn("MK Mana Points needs the Modern D&D rules in the world settings.");
     return;
