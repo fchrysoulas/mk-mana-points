@@ -140,11 +140,39 @@ function manaLevel(state, slotKey) {
   return state.levels.includes(level) ? level : null;
 }
 
+function manaSpell(activity, usage) {
+  return enabled(activity.actor) && activity.isSpell && activity.item.system.level > 0
+    && activity.requiresSpellSlot && !usage.cause && !activity.isScaledScroll;
+}
+
 function usesSlot(activity, usage) {
   const paying = usage.consume === true || usage.consume?.spellSlot === true;
-  return enabled(activity.actor) && activity.isSpell && activity.item.system.level > 0
-    && activity.requiresSpellSlot && activity.consumption.spellSlot
-    && !usage.cause && !activity.isScaledScroll && paying;
+  return paying && activity.consumption.spellSlot && manaSpell(activity, usage);
+}
+
+function paymentOptions(activity, state) {
+  const { level, method } = activity.item.system;
+  const models = CONFIG.DND5E.spellcasting;
+  const choices = [];
+  for (const key of [`spell${level}`, "pact"]) {
+    const slot = activity.actor.system.spells[key];
+    if (!slot?.max || !slot.type || slot.level < level) continue;
+    if (method !== slot.type && (models[method]?.exclusive?.spells || models[slot.type]?.exclusive?.slots)) continue;
+    if (key === "pact") {
+      if (!state.pact) continue;
+      choices.push({ key, label: `${state.pact.cost} Pact Mana`,
+        error: state.pact.slotsLeft ? null : "There is no Pact Mana available for this spell." });
+    } else if (state.levels.includes(level)) {
+      const cap = castLimit(state, level);
+      const left = Math.max(0, cap - limitedUses(state, level));
+      const limit = Number.isFinite(cap) ? ` (${left}/${cap} uses left)` : "";
+      choices.push({ key, label: `${state.costs[level]} Mana${limit}`, error: manaError(state, level) });
+    } else {
+      // Older characters still spend native high-level slots until their next Long Rest.
+      choices.push({ key, label: `Level ${level} spell slot`, error: slot.value ? null : "No spell slots remain at this level." });
+    }
+  }
+  return choices;
 }
 
 function warn(message) {
@@ -183,49 +211,8 @@ function manaDialog(BaseDialog) {
   if (dialogClasses.has(BaseDialog)) return dialogClasses.get(BaseDialog);
 
   class ManaCastingDialog extends BaseDialog {
-    async _prepareScalingContext(context, options) {
-      const requestedSlot = this.config.spell?.slot;
-      context = await super._prepareScalingContext(context, options);
-      const picker = context.spellSlots;
-      if (!picker) return context;
-      if (!usesSlot(this.activity, this.config)) {
-        context.hasScaling = false;
-        return context;
-      }
-
-      const state = manaState(this.actor);
-      for (const option of picker.options) {
-        if (option.value === "pact" && state.pact) {
-          const { level, cost } = state.pact;
-          option.label = `Level ${level} · ${cost} Pact Mana`;
-          continue;
-        }
-        const level = manaLevel(state, option.value);
-        if (!level) continue;
-        const cap = castLimit(state, level);
-        const left = Math.max(0, cap - limitedUses(state, level));
-        const limit = Number.isFinite(cap) ? ` · ${left}/${cap} left` : "";
-        option.label = `Level ${level} · ${state.costs[level]} Mana${limit}`;
-        option.disabled = !!manaError(state, level);
-      }
-
-      const selection = picker.options.find(option => option.value === requestedSlot && !option.disabled)
-        ?? picker.options.find(option => !option.disabled);
-      picker.value = selection?.value ?? null;
-      for (const option of picker.options) option.selected = option === selection;
-      this.config.spell = { ...this.config.spell, slot: picker.value };
-      this.config.scaling = selection
-        ? Math.max(0, this.actor.system.spells[selection.value].level - this.item.system.level) : 0;
-      if (selection && this.item.scalingIncrease !== this.config.scaling) {
-        // Refresh the native preview after choosing a Mana-funded casting level.
-        const refreshed = await super._prepareContext(options);
-        context.activity = refreshed.activity;
-      }
-      const balance = manaBalance(state);
-      context.notes = [{
-        type: selection ? "info" : "warn",
-        message: selection ? balance : `${balance}. No eligible paid casting level is available.`
-      }];
+    async _prepareScalingContext(context) {
+      context.hasScaling = false;
       return context;
     }
 
@@ -237,17 +224,24 @@ function manaDialog(BaseDialog) {
           label: "Spend Mana or a spell slot",
           hint: "Clear this for a ritual or a granted free casting."
         });
+        if (usesSlot(this.activity, this.config)) {
+          const state = manaState(this.actor);
+          const choices = paymentOptions(this.activity, state);
+          const available = choices.filter(choice => !choice.error);
+          const selected = available.find(choice => choice.key === this.config.manaPayment) ?? available[0];
+          this.config.manaPayment = selected?.key ?? null;
+          if (available.length > 1) {
+            context.fields.push({
+              name: "manaPayment", value: selected.key,
+              field: new foundry.data.fields.StringField({ label: "Pay with", required: true, blank: false,
+                choices: Object.fromEntries(available.map(choice => [choice.key, choice.label])) })
+            });
+          }
+          const cost = selected ? `Cost: ${selected.label}.` : choices[0]?.error ?? "No eligible payment is available.";
+          context.notes.push({ type: selected ? "info" : "warn", message: `${cost} ${manaBalance(state)}.` });
+        }
       }
       return context;
-    }
-
-    async _prepareSubmitData(event, formData) {
-      const data = await super._prepareSubmitData(event, formData);
-      if (data.consume?.spellSlot === false) {
-        data.spell = { ...data.spell, slot: `spell${this.item.system.level}` };
-        data.scaling = 0;
-      }
-      return data;
     }
   }
 
@@ -258,19 +252,16 @@ function manaDialog(BaseDialog) {
 function prepareCast(activity, usage, message) {
   if (!usesSlot(activity, usage)) return;
   const actor = activity.actor;
-  if (!usage.spell?.slot && message?.message && manaFlag(message.message, "pactPayment")) {
-    usage.spell = { ...usage.spell, slot: "pact" };
-  }
-  const slotKey = usage.spell?.slot;
-  const slot = actor.system.spells?.[slotKey];
-  const baseLevel = actor.items.get(activity.item.id)?.system.level ?? activity.item.system.level;
-  if (!slot?.max || slot.level < baseLevel) return warn("Choose a valid casting level from the spell's Cast dialog.");
-
   const state = manaState(actor);
+  const pactCard = message?.message && manaFlag(message.message, "pactPayment");
+  const slotKey = pactCard ? "pact" : usage.manaPayment ?? usage.spell?.slot;
+  const choice = paymentOptions(activity, state).find(option => option.key === slotKey);
+  if (!choice) return warn("No eligible payment is available for this spell at its base level.");
+  if (choice.error) return warn(choice.error);
+  // D&D5e already resolved the spell at base level. Use the actual slot for its native payment delta.
+  usage.spell = { ...usage.spell, slot: slotKey };
   const level = manaLevel(state, slotKey);
   if (!level) return;
-  const error = manaError(state, level);
-  if (error) return warn(error);
 
   // Explicit consume:true also enables native actions and other activity resources.
   if (usage.consume === true) usage.consume = { action: true, resources: true, spellSlot: false };
@@ -441,11 +432,17 @@ Hooks.once("ready", () => {
   });
 
   Hooks.on("dnd5e.preUseActivity", (activity, usage, dialog) => {
-    if (usesSlot(activity, usage)) dialog.applicationClass = manaDialog(dialog.applicationClass);
+    if (!manaSpell(activity, usage)) return;
+    const baseSlot = `spell${activity.item.system.level}`;
+    usage.manaPayment = usage.spell?.slot === "pact" ? "pact" : baseSlot;
+    usage.spell = { ...usage.spell, slot: baseSlot };
+    usage.scaling = 0;
+    dialog.applicationClass = manaDialog(dialog.applicationClass);
   });
   Hooks.on("dnd5e.preActivityConsumption", prepareCast);
   Hooks.on("dnd5e.activityConsumption", spendForCast);
   Hooks.on("dnd5e.postActivityConsumption", (activity, usage) => {
+    if (usage.manaPayment === "pact") usage.spell.slot = `spell${activity.item.system.level}`;
     if (castPayments.delete(usage)) release(activity.actor, usage);
   });
 
