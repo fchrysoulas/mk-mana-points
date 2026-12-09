@@ -75,7 +75,11 @@ function manaState(actor) {
   const spent = levels.reduce((sum, level) => {
     return sum + (counters.casts[level - 1] + counters.features[level - 1]) * costs[level];
   }, 0);
-  return { handbook, spellPoints, costs, levels, maximum, available: Math.max(0, maximum - spent), maxima,
+  const recordedAdjustment = manaFlag(actor, "adjustment");
+  // Discard credit above the pool cap so a later cast always pays its normal cost.
+  const adjustment = Math.min(Number.isSafeInteger(recordedAdjustment) ? recordedAdjustment : 0, spent);
+  return { handbook, spellPoints, costs, levels, maximum, spent, adjustment,
+    available: Math.max(0, maximum - spent + adjustment), maxima,
     pact: pactMana(actor, costs), ...counters };
 }
 
@@ -91,6 +95,16 @@ function manaMeter({ available, maximum }, label, name = label) {
       aria-valuenow="${available}" aria-valuemax="${maximum}" data-tooltip="${name}"
       style="--mk-mana-points-fill: ${100 * available / maximum}%">
     <span class="mk-mana-points-sheet-label">${label}</span><span class="mk-mana-points-sheet-value">${available} / ${maximum}</span>
+  </div>`;
+}
+
+function manaResource(balance, label, pool, name = label) {
+  return `<div class="mk-mana-points-sheet-resource">
+    ${manaMeter(balance, label, name)}
+    <button type="button" class="mk-mana-points-edit unbutton" data-mana-pool="${pool}"
+        aria-label="Edit ${name}" data-tooltip="Edit ${name}" title="Edit ${name}">
+      <i class="fa-solid fa-pen" inert></i>
+    </button>
   </div>`;
 }
 
@@ -110,9 +124,19 @@ function renderManaBar(app, root) {
   row ??= root.ownerDocument.createElement("div");
   row.className = coreHp ? "mk-mana-points-sheet-row meter-group" : "mk-mana-points-sheet-row";
   const meters = [];
-  if (state.maximum) meters.push(manaMeter(state, "Mana"));
-  if (state.pact) meters.push(manaMeter(state.pact, "Pact", "Pact Mana"));
+  if (state.maximum) meters.push(manaResource(state, "Mana", "mana"));
+  if (state.pact) meters.push(manaResource(state.pact, "Pact", "pact", "Pact Mana"));
   row.innerHTML = meters.join("");
+  row.onclick = event => {
+    const button = event.target.closest("[data-mana-pool]");
+    if (!button || !row.contains(button)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openManaEditor(actor, button.dataset.manaPool).catch(error => {
+      console.error("MK Mana Points", error);
+      ui.notifications.error("The Mana edit could not be saved.");
+    });
+  };
   if (hp.nextElementSibling !== row) hp.after(row);
 }
 
@@ -184,9 +208,14 @@ function counterPath(actor, type, level) {
   return `flags.${flagScope(actor)}.${type}.${level}`;
 }
 
+function adjustmentPath(actor) {
+  return `flags.${flagScope(actor)}.adjustment`;
+}
+
 function resetMana(actor, updates) {
   updates[`flags.${flagScope(actor)}.handbook`] = true;
   updates[`flags.${flagScope(actor)}.spellPoints`] = true;
+  updates[adjustmentPath(actor)] = 0;
   for (const type of SPENDING_TYPES) {
     for (const level of LEVELS) updates[counterPath(actor, type, level)] = 0;
   }
@@ -295,6 +324,7 @@ function spendForCast(activity, usage, message, updates) {
   if (!acquire(actor, usage)) return false;
 
   updates.actor[counterPath(actor, "casts", level)] = state.casts[level - 1] + 1;
+  updates.actor[adjustmentPath(actor)] = state.adjustment;
   // Native chat re-consumption has no original slot choice. The Mana panel handles refunds.
   message.hasConsumption = false;
 }
@@ -312,12 +342,64 @@ async function changeCounter(actor, { type, level, change }) {
   const operation = {};
   if (!acquire(actor, operation)) return;
   try {
-    await actor.update({ [counterPath(actor, type, level)]: count + change });
+    const nextSpent = state.spent + change * state.costs[level];
+    await actor.update({
+      [counterPath(actor, type, level)]: count + change,
+      [adjustmentPath(actor)]: Math.min(state.adjustment, nextSpent)
+    });
     const { available, maximum } = manaState(actor);
     ui.notifications.info(`Mana ${available}/${maximum}`);
   } finally {
     release(actor, operation);
   }
+}
+
+async function setManaValue(actor, pool, value) {
+  if (!actor.isOwner || !enabled(actor)) return;
+  const operation = {};
+  if (!acquire(actor, operation)) return;
+  try {
+    const state = manaState(actor);
+    const balance = pool === "pact" ? state.pact : state;
+    if (!balance?.maximum) return warn("This Mana pool is no longer available.");
+    if (!Number.isSafeInteger(value) || value < 0 || value > balance.maximum) {
+      return warn(`Enter a whole Mana value from 0 to ${balance.maximum}.`);
+    }
+    if (pool === "pact") {
+      if (value % balance.cost) return warn(`Pact Mana changes in steps of ${balance.cost}.`);
+      await actor.update({ [PACT_SLOT_VALUE]: value / balance.cost });
+    } else {
+      await actor.update({ [adjustmentPath(actor)]: value - state.maximum + state.spent });
+    }
+  } finally {
+    release(actor, operation);
+  }
+}
+
+async function openManaEditor(actor, pool) {
+  if (!actor.isOwner || !enabled(actor)) return;
+  const state = manaState(actor);
+  const balance = pool === "pact" ? state.pact : state;
+  if (!balance?.maximum) return;
+  const name = pool === "pact" ? "Pact Mana" : "Mana";
+  const step = pool === "pact" ? balance.cost : 1;
+  const hint = pool === "pact" ? `Pact Mana changes in steps of ${step}.`
+    : "High-level spell allowances use their own ledger.";
+  const result = await foundry.applications.api.DialogV2.wait({
+    window: { title: `Edit ${name}` },
+    content: `<div class="form-group">
+      <label for="mk-mana-points-current">Current ${name}</label>
+      <input id="mk-mana-points-current" name="value" type="number" value="${balance.available}"
+          min="0" max="${balance.maximum}" step="${step}" required>
+      </div><p>Maximum ${balance.maximum}. ${hint}</p>`,
+    buttons: [
+      { action: "save", label: "Save", default: true,
+        callback: (_event, button) => button.form.elements.value.valueAsNumber },
+      { action: "cancel", label: "Cancel" }
+    ],
+    rejectClose: false
+  });
+  if (typeof result === "number") await setManaValue(actor, pool, result);
 }
 
 async function openManaPanel(actor) {

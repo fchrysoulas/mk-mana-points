@@ -16,6 +16,8 @@ Enable **MK Mana Points** in the world’s **Manage Modules** dialog. As GM, ope
 
 Cast spells from their normal spellbook entries. On Mana-enabled characters, spells preview and resolve at their printed level. The dialog shows the cost and offers **Pay with** when ordinary and Pact Mana are both available. Ordinary Mana uses the spell's base price. The sheet bars update as resources are spent and recovered.
 
+Character owners and GMs can click the **pencil button beside either blue bar** to set its current balance from zero to the displayed maximum. Ordinary Mana accepts whole points. Pact Mana accepts one Pact slot’s worth of points at a time, keeping native Warlock features and recovery synchronized. Click **Save** to apply the value or **Cancel** to close the editor. High-level spell allowances use their own ledger. A completed Long Rest clears ordinary manual adjustments and refills Mana.
+
 | Spell level | Mana cost |
 |---:|---:|
 | 1 | 1 |

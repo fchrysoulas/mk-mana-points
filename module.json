@@ -2,13 +2,13 @@
   "id": "mk-mana-points",
   "title": "MK Mana Points",
   "description": "Warcraft Heroes Handbook Mana tables with D&D 2024 progression, separate Pact Mana and blue sheet bars.",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "authors": [
     { "name": "fchrysoulas", "url": "https://github.com/fchrysoulas" }
   ],
   "url": "https://github.com/fchrysoulas/mk-mana-points",
   "manifest": "https://github.com/fchrysoulas/mk-mana-points/releases/latest/download/module.json",
-  "download": "https://github.com/fchrysoulas/mk-mana-points/releases/download/v0.4.3/mk-mana-points.zip",
+  "download": "https://github.com/fchrysoulas/mk-mana-points/releases/download/v0.4.4/mk-mana-points.zip",
   "compatibility": {
     "minimum": "14.367",
     "verified": "14",

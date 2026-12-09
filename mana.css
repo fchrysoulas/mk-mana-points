@@ -6,8 +6,33 @@
   margin-inline: 0;
 }
 
-.mk-mana-points-sheet-row.meter-group > .mk-mana-points-sheet-meter + .mk-mana-points-sheet-meter {
+.mk-mana-points-sheet-row.meter-group > .mk-mana-points-sheet-resource + .mk-mana-points-sheet-resource {
   margin-block-start: 0.25rem;
+}
+
+.mk-mana-points-sheet-resource {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.5rem;
+  gap: 0.25rem;
+  align-items: stretch;
+}
+
+.mk-mana-points-edit {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 1px solid #557ca8;
+  border-radius: 4px;
+  color: #e5edf8;
+  background: #101d33;
+  cursor: pointer;
+}
+
+.mk-mana-points-edit:focus-visible {
+  outline: 2px solid #7bbcff;
+  outline-offset: 1px;
 }
 
 .mk-mana-points-sheet-meter {
@@ -48,6 +73,17 @@
 
 .tidy5e-sheet .actor-vitals > .mk-mana-points-sheet-row {
   margin: 0;
+}
+
+.tidy5e-sheet .actor-vitals .mk-mana-points-sheet-resource {
+  grid-template-columns: minmax(0, 1fr) var(--wow-vital-height);
+  gap: 0;
+}
+
+.tidy5e-sheet .actor-vitals .mk-mana-points-edit {
+  border: 0;
+  border-block-start: 1px solid var(--wow-vital-divider);
+  border-radius: 0;
 }
 
 .tidy5e-sheet .actor-vitals .mk-mana-points-sheet-meter {
